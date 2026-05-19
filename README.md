@@ -6,28 +6,28 @@ A yield-rebalancing clearing house for tokenized Real-World Assets (RWAs) and in
 
 ## 🚀 Overview
 
-ApexCalculus is a sophisticated DeFi protocol that implements multi-tier tranche vaults with advanced risk management and yield optimization strategies. The protocol leverages CAP-0082 (Checked 256-bit integer arithmetic) for safe overflow protection in high-precision financial calculations.
+ApexCalculus is a DeFi protocol built on Stellar's Soroban smart contract platform. It implements multi-tier tranche vaults with risk-adjusted yields, real token transfers via Stellar Asset Contracts (SAC), and automatic capital rebalancing.
 
 ## 🏗️ Architecture
 
 ### Smart Contracts (Rust/Soroban)
 - **Multi-tier Tranche System**: Senior, Mezzanine, and Junior tranches with different risk/reward profiles
-- **CAP-0082 Compliance**: Checked 256-bit integer arithmetic for overflow protection
-- **Dynamic Interest Calculation**: Second-by-second compound interest with safe overflow handling
-- **Automatic Rebalancing**: Capital rotation between tranches based on pool health
-- **Emergency Fallback**: Void return safety catches for overflow scenarios
+- **Checked Arithmetic**: All financial calculations use Rust's `checked_*` methods with `overflow-checks = true` in the release profile, preventing silent overflow
+- **Real Token Integration**: Deposits, borrows, repayments, and withdrawals transfer actual tokens via the Stellar Asset Contract (SAC) interface
+- **Persistent Storage**: User positions use `persistent()` storage with TTL extension on every interaction, preventing ledger eviction
+- **Dynamic Interest Calculation**: O(1) compound interest via Taylor-series approximation of e^(rt)
+- **Automatic Rebalancing**: Capital rotation between tranches based on pool utilization
 
 ### Frontend (Next.js 15 + Shadcn UI)
-- **Institutional Investor Interface**: Professional dashboard for managing positions
-- **Real-time Metrics**: Live yield decay charts, health factors, and collateralization metrics
-- **Interactive Visualizations**: Recharts-based analytics for pool performance
-- **Responsive Design**: Modern UI built with Tailwind CSS and Shadcn components
+- **Freighter Wallet Integration**: Connect via the Freighter browser extension
+- **Live Data**: Pool metrics fetched from the backend API every 5 seconds
+- **Interactive Dashboard**: Yield charts, health factor gauge, tranche vaults, collateral metrics
 
 ### Backend (Python/FastAPI)
-- **Off-chain Tracking Engine**: Monitors global pools across the network
-- **Automatic Rebalancing**: AI-driven prompts for rebalancing actions
+- **Off-chain Tracking Engine**: Monitors pool state via Stellar Horizon and Soroban RPC
+- **Automatic Rebalancing**: Monitors utilization and triggers rebalancing when thresholds are exceeded
 - **Real-time WebSocket**: Live updates for frontend clients
-- **Historical Analysis**: Database-backed metrics tracking
+- **Historical Analysis**: SQLite-backed metrics tracking
 
 ## 📦 Installation
 
@@ -35,14 +35,17 @@ ApexCalculus is a sophisticated DeFi protocol that implements multi-tier tranche
 - Node.js 18+
 - Python 3.9+
 - Rust 1.70+
-- Soroban CLI
+- Stellar CLI (`cargo install --locked stellar-cli --features opt`)
 
 ### Smart Contracts
 
 ```bash
 cd contracts
-cargo build --release
-soroban contract deploy --wasm target/wasm32-unknown-unknown/release/apex_calculus_contracts.wasm
+cargo build --release --target wasm32-unknown-unknown
+stellar contract deploy \
+  --wasm target/wasm32-unknown-unknown/release/apex_calculus_contracts.wasm \
+  --network testnet \
+  --source <YOUR_SECRET_KEY>
 ```
 
 ### Frontend
@@ -65,129 +68,95 @@ python main.py
 
 ### Environment Variables
 
-Create `.env` files in each directory:
-
 **Frontend (.env.local)**
 ```
 NEXT_PUBLIC_API_URL=http://localhost:8000
-NEXT_PUBLIC_CONTRACT_ADDRESS=your_contract_address
+NEXT_PUBLIC_CONTRACT_ADDRESS=<deployed_contract_address>
+NEXT_PUBLIC_TOKEN_ADDRESS=<xlm_sac_address>
 ```
 
 **Backend (.env)**
 ```
 DATABASE_URL=sqlite:///./apex_calculus.db
-SOROBAN_NETWORK=public
-CONTRACT_ADDRESS=your_contract_address
+STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+HORIZON_URL=https://horizon-testnet.stellar.org
+CONTRACT_ADDRESS=<deployed_contract_address>
+NETWORK_PASSPHRASE=Test SDF Network ; September 2015
 ```
 
 ## 🎯 Features
 
 ### Tranche Tiers
 
-1. **Senior Tranche**
-   - Lowest risk profile
-   - 150% collateral ratio
-   - 1.0x reward multiplier
-   - ~4-5% APY
+| Tier | Collateral Ratio | Reward Multiplier | Target APY |
+|---|---|---|---|
+| Senior | 150% | 1.0x | ~4–5% |
+| Mezzanine | 125% | 1.5x | ~7–8% |
+| Junior | 110% | 2.0x | ~11–12% |
 
-2. **Mezzanine Tranche**
-   - Medium risk profile
-   - 125% collateral ratio
-   - 1.5x reward multiplier
-   - ~7-8% APY
+### Contract Functions
 
-3. **Junior Tranche**
-   - Highest risk profile
-   - 110% collateral ratio
-   - 2.0x reward multiplier
-   - ~11-12% APY
+- `initialize(admin, token)` — Deploy and configure the vault
+- `deposit(user, tranche, amount)` — Transfer tokens in, record collateral
+- `withdraw(user, tranche, amount)` — Return tokens, reduce collateral
+- `borrow(user, tranche, amount)` — Transfer tokens out against collateral
+- `repay(user, tranche, amount)` — Transfer tokens in, reduce debt
+- `calculate_yield(tranche, principal, seconds)` — O(1) compound yield
+- `rebalance_tranches()` — Admin: rotate capital when utilization > 80%
+- `emergency_fallback(user, tranche)` — Admin: move position to emergency vault
+- `set_interest_rate(rate)` — Admin: update global base rate
 
 ### Risk Management
 
 - **Health Factor Monitoring**: Real-time collateralization tracking
-- **Automatic Liquidation Protection**: Safety mechanisms for undercollateralized positions
-- **Capital Rotation**: Dynamic rebalancing based on market conditions
-- **Emergency Fallback**: Overflow-safe calculations prevent protocol freezing
-
-### Yield Optimization
-
-- **Compound Interest**: Second-by-second precision calculations
-- **Tranche-specific Rates**: Risk-adjusted APY for each tier
-- **Dynamic Rebalancing**: Automatic capital allocation optimization
-- **Historical Analytics**: Performance tracking and forecasting
+- **Withdrawal Protection**: Cannot withdraw below required collateral ratio
+- **Overflow-Safe Calculations**: All arithmetic uses checked operations
+- **TTL Management**: Persistent storage entries are bumped on every interaction
 
 ## 🔐 Security
 
-- **CAP-0082 Compliance**: Checked arithmetic prevents overflow attacks
-- **Audit-Ready**: Comprehensive test coverage
-- **Emergency Controls**: Admin functions for crisis management
-- **Rate Limiting**: API protection against abuse
+- **Overflow Protection**: `overflow-checks = true` in release profile; all arithmetic uses `checked_*` methods
+- **Authorization**: Every user-facing function calls `user.require_auth()`; admin functions call `admin.require_auth()`
+- **Storage Safety**: User positions in `persistent()` storage with 30-day TTL bumps; config in `instance()` storage
+- **No Reentrancy Risk**: Soroban's execution model prevents reentrancy by design
 
 ## 📊 API Documentation
 
-### Backend API
-
-- `GET /api/health` - Health check
-- `GET /api/pools/metrics` - Current pool metrics
-- `GET /api/tranches/{tranche_id}` - Specific tranche data
-- `GET /api/rebalancing/events` - Recent rebalancing events
-- `POST /api/rebalancing/trigger` - Manual rebalancing trigger
-- `GET /api/collateral/distribution` - Asset distribution
-- `WS /ws` - Real-time WebSocket updates
+- `GET /api/health` — Health check
+- `GET /api/pools/metrics` — Current pool metrics
+- `GET /api/tranches/{tranche_id}` — Specific tranche data
+- `GET /api/rebalancing/events` — Recent rebalancing events
+- `POST /api/rebalancing/trigger` — Manual rebalancing trigger
+- `GET /api/collateral/distribution` — Asset distribution
+- `WS /ws` — Real-time WebSocket updates
 
 ## 🧪 Testing
-
-### Smart Contracts
 
 ```bash
 cd contracts
 cargo test
 ```
 
-### Backend
-
-```bash
-cd backend
-pytest
-```
-
-### Frontend
-
-```bash
-cd frontend
-npm test
-```
-
-## 📈 Performance
-
-- **Transaction Speed**: < 2s for standard operations
-- **API Response**: < 100ms for most endpoints
-- **WebSocket Latency**: < 50ms real-time updates
-- **Scalability**: Designed for high-throughput institutional use
+18 tests covering: initialize, deposit, withdraw, borrow, repay, full cycle, yield calculation, pool metrics, interest rate management, emergency fallback, rebalancing, and overflow protection.
 
 ## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Add tests
+4. Ensure `cargo test` passes with zero warnings
 5. Submit a pull request
 
 ## 📄 License
 
-MIT License - see LICENSE file for details
+MIT License — see LICENSE file for details
 
 ## 🙏 Acknowledgments
 
-- Soroban SDK for smart contract infrastructure
-- Radix UI for beautiful component primitives
+- Stellar Development Foundation for the Soroban smart contract platform
+- Radix UI for component primitives
 - Recharts for data visualization
-- FastAPI for high-performance backend
-
-## 📞 Support
-
-- GitHub Issues: https://github.com/KingzLabs/ApexCalculus/issues
-- Documentation: https://docs.apexcalculus.io (coming soon)
+- FastAPI for the backend API
 
 ---
 

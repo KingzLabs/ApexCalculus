@@ -34,6 +34,11 @@ out/
 *.log
 .vercel
 .turbo
+*.tsbuildinfo
+next-env.d.ts
+
+# Test snapshots (generated, not source)
+contracts/test_snapshots/
 
 # Environment
 .env

@@ -9,6 +9,6 @@ httpx==0.26.0
 python-dotenv==1.0.0
 redis==5.0.1
 celery==5.3.6
-soroban-sdk==21.0.0
 websockets==12.0
 python-multipart==0.0.6
+stellar-sdk==10.0.0
